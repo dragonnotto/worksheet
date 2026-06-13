@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ระบบสร้างใบงานนักเรียนอัตโนมัติ</title>
+  <style>
+    /* ---------- Reset & Base ---------- */
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Sarabun', 'Prompt', 'Segoe UI', Tahoma, sans-serif;
+      background: #f0f2f5;
+      color: #1c1e21;
+      line-height: 1.6;
+      padding: 16px;
+    }
+    .container { max-width: 900px; margin: 0 auto; }
+
+    /* ---------- Header ---------- */
+    header {
+      text-align: center;
+      margin-bottom: 24px;
+    }
+    header h1 { font-size: 1.6rem; color: #1a73e8; }
+    header p { color: #5f6368; font-size: 0.95rem; }
+
+    /* ---------- Card / Form ---------- */
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.12);
+      padding: 24px;
+      margin-bottom: 24px;
+    }
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    .field { display: flex; flex-direction: column; }
+    .field.full { grid-column: 1 / -1; }
+    label { font-weight: 600; margin-bottom: 6px; font-size: 0.92rem; }
+    select, input[type="text"], input[type="number"] {
+      padding: 10px 12px;
+      border: 1px solid #dadce0;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-family: inherit;
+      background: #fff;
+    }
+    select:focus, input:focus {
+      outline: none;
+      border-color: #1a73e8;
+      box-shadow: 0 0 0 2px rgba(26,115,232,0.2);
+    }
+
+    /* ---------- Button ---------- */
+    .btn {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      padding: 12px 20px;
+      font-size: 1rem;
+      font-weight: 600;
+      font-family: inherit;
+      transition: background 0.2s, opacity 0.2s;
+    }
+    .btn-primary { background: #1a73e8; color: #fff; width: 100%; margin-top: 16px; }
+    .btn-primary:hover { background: #1557b0; }
+    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn-secondary { background: #34a853; color: #fff; }
+    .btn-outline { background: #fff; color: #1a73e8; border: 1px solid #1a73e8; }
+
+    /* ---------- Loading ---------- */
+    .loading { text-align: center; padding: 32px; display: none; }
+    .spinner {
+      width: 44px; height: 44px;
+      border: 4px solid #e0e0e0;
+      border-top-color: #1a73e8;
+      border-radius: 50%;
+      margin: 0 auto 12px;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ---------- Error ---------- */
+    .error {
+      display: none;
+      background: #fdecea;
+      color: #c5221f;
+      border: 1px solid #f5c6cb;
+      padding: 12px 16px;
+      border-radius: 8px;
+      margin-bottom: 16px;
+    }
+
+    /* ---------- Result / Worksheet ---------- */
+    #resultCard { display: none; }
+    .result-actions {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .worksheet {
+      white-space: pre-wrap;       /* คงรูปแบบขึ้นบรรทัดใหม่จาก AI */
+      word-wrap: break-word;
+      background: #fff;
+      border: 1px solid #e0e0e0;
+      border-radius: 8px;
+      padding: 24px;
+      font-size: 1.05rem;
+      line-height: 1.9;
+    }
+    .worksheet-header {
+      text-align: center;
+      border-bottom: 2px solid #1c1e21;
+      padding-bottom: 12px;
+      margin-bottom: 20px;
+    }
+    .worksheet-header h2 { font-size: 1.3rem; }
+    .student-info {
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 20px;
+      font-size: 0.98rem;
+    }
+
+    /* ---------- Responsive (มือถือ) ---------- */
+    @media (max-width: 600px) {
+      .form-grid { grid-template-columns: 1fr; }
+      header h1 { font-size: 1.3rem; }
+      body { padding: 10px; }
+    }
+
+    /* ---------- Print-friendly: ซ่อนทุกอย่างยกเว้นใบงาน ---------- */
+    @media print {
+      body { background: #fff; padding: 0; }
+      header, #formCard, .result-actions, .loading, .error { display: none !important; }
+      .card { box-shadow: none; padding: 0; margin: 0; }
+      .worksheet { border: none; padding: 0; font-size: 12pt; }
+      @page { margin: 1.5cm; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>📝 ระบบสร้างใบงานนักเรียนอัตโนมัติ</h1>
+      <p>กรอกข้อมูล แล้วให้ AI ช่วยสร้างใบงานพร้อมพิมพ์</p>
+    </header>
+
+    <!-- ============ ฟอร์มกรอกข้อมูล ============ -->
+    <div class="card" id="formCard">
+      <div class="error" id="errorBox"></div>
+      <form id="worksheetForm" onsubmit="onSubmit(event)">
+        <div class="form-grid">
+
+          <!-- Dropdown: วิชา -->
+          <div class="field">
+            <label for="subject">วิชา</label>
+            <select id="subject" required>
+              <option value="">-- เลือกวิชา --</option>
+              <option>ภาษาไทย</option>
+              <option>คณิตศาสตร์</option>
+              <option>วิทยาศาสตร์</option>
+              <option>ภาษาอังกฤษ</option>
+              <option>สังคมศึกษา</option>
+              <option>คอมพิวเตอร์</option>
+              <option>สุขศึกษาและพลศึกษา</option>
+              <option>ศิลปะ</option>
+              <option>การงานอาชีพ</option>
+              <option>ประวัติศาสตร์</option>
+            </select>
+          </div>
+
+          <!-- Dropdown: ระดับชั้น (ประถม-มัธยม) -->
+          <div class="field">
+            <label for="gradeLevel">ระดับชั้น</label>
+            <select id="gradeLevel" required>
+              <option value="">-- เลือกระดับชั้น --</option>
+              <optgroup label="ประถมศึกษา">
+                <option>ประถมศึกษาปีที่ 1</option>
+                <option>ประถมศึกษาปีที่ 2</option>
+                <option>ประถมศึกษาปีที่ 3</option>
+                <option>ประถมศึกษาปีที่ 4</option>
+                <option>ประถมศึกษาปีที่ 5</option>
+                <option>ประถมศึกษาปีที่ 6</option>
+              </optgroup>
+              <optgroup label="มัธยมศึกษา">
+                <option>มัธยมศึกษาปีที่ 1</option>
+                <option>มัธยมศึกษาปีที่ 2</option>
+                <option>มัธยมศึกษาปีที่ 3</option>
+                <option>มัธยมศึกษาปีที่ 4</option>
+                <option>มัธยมศึกษาปีที่ 5</option>
+                <option>มัธยมศึกษาปีที่ 6</option>
+              </optgroup>
+            </select>
+          </div>
+
+          <!-- Text Input: หัวข้อ/เรื่อง -->
+          <div class="field full">
+            <label for="topic">หัวข้อ / เรื่องที่ต้องการสอน</label>
+            <input type="text" id="topic" placeholder="เช่น ส่วนประกอบของคอมพิวเตอร์" required>
+          </div>
+
+          <!-- Dropdown: รูปแบบคำถาม -->
+          <div class="field">
+            <label for="questionType">รูปแบบคำถาม</label>
+            <select id="questionType" required>
+              <option value="">-- เลือกรูปแบบ --</option>
+              <option value="ช้อยส์">ช้อยส์ (ปรนัย 4 ตัวเลือก)</option>
+              <option value="เขียนตอบ">เขียนตอบ (อัตนัย)</option>
+              <option value="เติมคำ">เติมคำในช่องว่าง</option>
+            </select>
+          </div>
+
+          <!-- Number Input: จำนวนข้อ -->
+          <div class="field">
+            <label for="amount">จำนวนข้อ</label>
+            <input type="number" id="amount" min="1" max="20" value="5">
+          </div>
+
+          <!-- Text Input: บริบทเพิ่มเติม (optional) -->
+          <div class="field full">
+            <label for="context">บริบท / เงื่อนไขเพิ่มเติม (ถ้ามี)</label>
+            <input type="text" id="context"
+              placeholder="เช่น โรงเรียนมีแต่เครื่องคอมพิวเตอร์ตั้งโต๊ะ ไม่มีแท็บเล็ต">
+          </div>
+
+        </div>
+
+        <button type="submit" class="btn btn-primary" id="submitBtn">
+          ✨ สร้างใบงาน
+        </button>
+      </form>
+    </div>
+
+    <!-- ============ สถานะกำลังโหลด ============ -->
+    <div class="loading card" id="loadingBox">
+      <div class="spinner"></div>
+      <p>กำลังให้ AI สร้างใบงาน กรุณารอสักครู่...</p>
+    </div>
+
+    <!-- ============ ผลลัพธ์ใบงาน ============ -->
+    <div class="card" id="resultCard">
+      <div class="result-actions">
+        <button class="btn btn-secondary" onclick="window.print()">🖨️ พิมพ์ / บันทึกเป็น PDF</button>
+        <button class="btn btn-outline" onclick="copyWorksheet()">📋 คัดลอกข้อความ</button>
+        <button class="btn btn-outline" onclick="resetForm()">↩️ สร้างใบใหม่</button>
+      </div>
+
+      <div class="worksheet" id="worksheetContent">
+        <div class="worksheet-header">
+          <h2 id="wsTitle"></h2>
+          <div id="wsSubtitle"></div>
+        </div>
+        <div class="student-info">
+          <span>ชื่อ-สกุล ............................................</span>
+          <span>เลขที่ .......... ชั้น ..........</span>
+        </div>
+        <div id="wsBody"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* ===== จัดการการ submit ฟอร์ม ===== */
+    function onSubmit(e) {
+      e.preventDefault();
+      hideError();
+
+      // เก็บข้อมูลจากฟอร์มเป็น object
+      const formData = {
+        subject: document.getElementById('subject').value,
+        gradeLevel: document.getElementById('gradeLevel').value,
+        topic: document.getElementById('topic').value,
+        questionType: document.getElementById('questionType').value,
+        amount: document.getElementById('amount').value,
+        context: document.getElementById('context').value
+      };
+
+      // แสดงสถานะกำลังโหลด ซ่อนผลลัพธ์เดิม
+      document.getElementById('loadingBox').style.display = 'block';
+      document.getElementById('resultCard').style.display = 'none';
+      document.getElementById('submitBtn').disabled = true;
+
+      // เรียกฟังก์ชันฝั่ง server (Code.gs) ผ่าน google.script.run
+      google.script.run
+        .withSuccessHandler(onSuccess)
+        .withFailureHandler(onFailure)
+        .generateWorksheet(formData);
+    }
+
+    /* ===== เมื่อ server ตอบกลับสำเร็จ ===== */
+    function onSuccess(res) {
+      document.getElementById('loadingBox').style.display = 'none';
+      document.getElementById('submitBtn').disabled = false;
+
+      if (!res.success) {
+        showError(res.error);
+        return;
+      }
+
+      // เติมหัวกระดาษใบงาน
+      const subject = document.getElementById('subject').value;
+      const topic = document.getElementById('topic').value;
+      const grade = document.getElementById('gradeLevel').value;
+      document.getElementById('wsTitle').textContent = 'ใบงานวิชา' + subject;
+      document.getElementById('wsSubtitle').textContent = 'เรื่อง ' + topic + '  (' + grade + ')';
+      document.getElementById('wsBody').textContent = res.worksheet;
+
+      document.getElementById('resultCard').style.display = 'block';
+      document.getElementById('resultCard').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    /* ===== เมื่อเกิดข้อผิดพลาดฝั่ง server ===== */
+    function onFailure(err) {
+      document.getElementById('loadingBox').style.display = 'none';
+      document.getElementById('submitBtn').disabled = false;
+      showError('เชื่อมต่อระบบไม่สำเร็จ: ' + err.message);
+    }
+
+    /* ===== ฟังก์ชันช่วยเหลือ ===== */
+    function showError(msg) {
+      const box = document.getElementById('errorBox');
+      box.textContent = '⚠️ ' + msg;
+      box.style.display = 'block';
+      box.scrollIntoView({ behavior: 'smooth' });
+    }
+    function hideError() {
+      document.getElementById('errorBox').style.display = 'none';
+    }
+    function copyWorksheet() {
+      const text = document.getElementById('worksheetContent').innerText;
+      navigator.clipboard.writeText(text)
+        .then(() => alert('คัดลอกใบงานเรียบร้อยแล้ว'))
+        .catch(() => alert('ไม่สามารถคัดลอกได้ กรุณาคัดลอกด้วยตนเอง'));
+    }
+    function resetForm() {
+      document.getElementById('resultCard').style.display = 'none';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  </script>
+</body>
+</html>
